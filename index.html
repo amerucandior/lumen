@@ -50,6 +50,18 @@
     outline: none;
   }
   body.dragging #scene { cursor: grabbing; }
+  body.seed-mode #scene { cursor: crosshair; }
+  body.gesturing #scene { cursor: grabbing; }
+
+  .constellation-layer {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    pointer-events: none;
+    z-index: 2;
+  }
 
   /* soft vignette above the canvas, below the UI */
   .vignette {
@@ -345,6 +357,14 @@
   .chip .sep { opacity: 0.28; margin: 0 -2px; }
   #paletteName { color: var(--accent); font-weight: 600; transition: color 0.5s ease; }
 
+  .seed-chip svg { width: 13px; height: 13px; flex: none; }
+  .seed-chip.is-on {
+    color: #fff;
+    background: rgba(159, 245, 230, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(159, 245, 230, 0.36), 0 0 18px rgba(159, 245, 230, 0.08);
+  }
+  .seed-chip.is-on svg { color: var(--accent); filter: drop-shadow(0 0 5px var(--accent)); }
+
   .chip.primary {
     margin-left: 3px;
     padding: 0 15px 0 13px;
@@ -457,7 +477,7 @@
   .fallback p { margin: 0; max-width: 380px; font-size: 13px; line-height: 1.6; color: var(--muted); }
   .fallback .orb { width: 46px; height: 46px; margin: 0; }
 
-  @media (max-width: 1120px) {
+  @media (max-width: 1400px) {
     .hud-bottom { grid-template-columns: 1fr; justify-items: center; }
     .hint, .shortcut { display: none; }
   }
@@ -494,6 +514,7 @@
       max-width: calc(100vw - 24px);
     }
     .dock-divider { display: none; }
+    #toast { bottom: 128px; }
   }
   @media (max-width: 360px) {
     .hud-top { padding: 14px 14px; gap: 8px; }
@@ -515,7 +536,8 @@
 </style>
 </head>
 <body>
-  <canvas id="scene" aria-label="An interactive particle galaxy. Drag to orbit, scroll to zoom, and click to send a shockwave through the stars."></canvas>
+  <canvas id="scene" aria-label="An interactive particle galaxy. Drag to orbit, scroll or pinch to zoom, hold to charge a shockwave, and shift click or use Seed mode to plant a constellation."></canvas>
+  <canvas id="constellationLayer" class="constellation-layer" aria-hidden="true"></canvas>
   <div class="vignette" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
 
@@ -556,7 +578,7 @@
 
   <footer class="hud hud-bottom">
     <div class="hint">
-      Drag to orbit <b>·</b> Scroll to zoom <b>·</b> Click to ignite
+      Drag to orbit <b>·</b> Scroll to zoom <b>·</b> Hold to charge <b>·</b> Shift click to seed
     </div>
 
     <div class="dock" role="group" aria-label="Galaxy controls">
@@ -566,7 +588,17 @@
       <button id="paletteBtn" class="chip" type="button" title="Cycle palette (P)">
         <span class="swatch" aria-hidden="true"></span>Palette <span class="sep">/</span> <span id="paletteName">Aurora</span>
       </button>
-      <button id="novaBtn" class="chip primary" type="button" title="Send a shockwave (Space)">
+      <button id="seedBtn" class="chip seed-chip" type="button" aria-pressed="false" title="Plant a constellation (S or Shift + click)">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2.2 11.4 5.6 4.6l4.1 3.4 3.9-4.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="2.2" cy="11.4" r="1.3" fill="currentColor"/>
+          <circle cx="5.6" cy="4.6" r="1.3" fill="currentColor"/>
+          <circle cx="9.7" cy="8" r="1.3" fill="currentColor"/>
+          <circle cx="13.6" cy="3.8" r="1.3" fill="currentColor"/>
+        </svg>
+        Seed
+      </button>
+      <button id="novaBtn" class="chip primary" type="button" title="Send a shockwave (Space). Hold the scene to charge it.">
         <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 0.7c.35 3.8 1.9 5.35 5.7 5.7v.2c-3.8.35-5.35 1.9-5.7 5.7h-.2c-.35-3.8-1.9-5.35-5.7-5.7v-.2c3.8-.35 5.35-1.9 5.7-5.7h.2Z" fill="currentColor"/>
           <path d="M13.1 10.2c.14 1.55.78 2.18 2.3 2.32v.1c-1.52.14-2.16.78-2.3 2.33h-.1c-.14-1.55-.78-2.19-2.3-2.33v-.1c1.52-.14 2.16-.77 2.3-2.32h.1Z" fill="currentColor" opacity=".7"/>
@@ -587,7 +619,7 @@
       </button>
     </div>
 
-    <div class="shortcut">Press <kbd>H</kbd> to hide <span>·</span> <kbd>P</kbd> palette <span>·</span> <kbd>R</kbd> reset</div>
+    <div class="shortcut">Press <kbd>H</kbd> hide <span>·</span> <kbd>P</kbd> palette <span>·</span> <kbd>S</kbd> seed <span>·</span> <kbd>R</kbd> reset</div>
   </footer>
 
   <button id="showUi" class="show-ui" type="button">Show interface <span style="opacity:.45;margin:0 4px">·</span> H</button>
@@ -625,6 +657,10 @@
   const N = 120000;
   const TAU = Math.PI * 2;
   const R = 10.0;
+  const BUILTIN_SEED_COUNT = 3;
+  const MAX_USER_SEEDS = 9;
+  const MAX_SEEDS = BUILTIN_SEED_COUNT + MAX_USER_SEEDS;
+  const SEED_PARTICLES = 21;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const smoothstep = (a, b, x) => {
@@ -804,11 +840,15 @@ uniform vec3 uMouse;
 uniform float uMouseStrength;
 uniform vec3 uShockPos;
 uniform float uShockAge;
+uniform float uShockPower;
+uniform vec4 uSeedRipple;
 uniform float uEnergy;
 uniform float uBeat;
 uniform float uFill;
 uniform float uBeatAge;
 uniform float uBeatWave;
+uniform float uHeartDrive;
+uniform float uCharge;
 
 out vec3 vColor;
 out float vAlpha;
@@ -824,9 +864,13 @@ void main() {
   float coreMask = exp(-r * r * 0.12);
   float squeeze = uBeat * coreMask;
   float pump = squeeze - uFill * coreMask * 0.26;
-  p.xz *= 1.0 - 0.38 * pump;
-  p.y *= 1.0 - 0.5 * pump;
+  float charge = uCharge * coreMask;
+  p.xz *= 1.0 - 0.38 * pump - 0.14 * charge;
+  p.y *= 1.0 - 0.5 * pump - 0.18 * charge;
   p.y += squeeze * 0.06 * sin(aMeta.y * 37.0 + uTime * 11.0);
+  // A racing heart makes the disk shimmer and churn a little harder
+  p.xz += vec2(sin(aMeta.y * 23.0 + uTime * 2.3), cos(aMeta.y * 19.0 + uTime * 1.9)) * uHeartDrive * 0.045;
+  p.y += uHeartDrive * 0.055 * sin(aMeta.y * 17.0 + uTime * 3.1 + r * 0.6);
 
   // Pressure wave leaving the core on each beat
   float waveR = uBeatAge * 5.6;
@@ -836,6 +880,16 @@ void main() {
   vec2 hdir = normalize(p.xz + vec2(0.00001, 0.00001));
   p.xz += hdir * heartWave * 0.55;
   p.y += heartWave * 0.18 * sin(aMeta.y * 21.0 + uTime * 4.0);
+
+  // A newly planted constellation pulls nearby stars into its orbit
+  float seedGlow = 0.0;
+  if (uSeedRipple.z >= 0.0) {
+    vec2 rd = uSeedRipple.xy - p.xz;
+    float rd2 = dot(rd, rd);
+    seedGlow = exp(-rd2 * 0.22) * exp(-uSeedRipple.z * 1.65) * uSeedRipple.w;
+    p.xz += normalize(rd + vec2(0.00001, 0.00001)) * seedGlow * 0.52;
+    p.y += seedGlow * 0.09 * sin(aMeta.y * 19.0 + uTime * 4.2);
+  }
 
   // A small vortex that follows the cursor
   vec2 md = p.xz - uMouse.xz;
@@ -853,12 +907,12 @@ void main() {
   if (uShockAge >= 0.0) {
     vec2 sd = p.xz - uShockPos.xz;
     float d = length(sd);
-    float radius = uShockAge * 8.5;
-    float width = 0.65 + uShockAge * 0.95;
+    float radius = uShockAge * (8.5 + uShockPower * 2.6);
+    float width = 0.65 + uShockAge * (0.95 + uShockPower * 0.32);
     float delta = (d - radius) / width;
-    ring = exp(-delta * delta) * exp(-uShockAge * 1.2);
+    ring = exp(-delta * delta) * exp(-uShockAge * 1.2) * (0.58 + uShockPower * 0.7);
     vec2 dir = sd / max(d, 0.0001);
-    p.xz += dir * ring * 1.7;
+    p.xz += dir * ring * (1.7 * (0.62 + uShockPower * 0.6));
     p.y += ring * (0.7 + 0.5 * sin(aMeta.y * 31.0 + uTime * 5.0));
   }
 
@@ -867,11 +921,11 @@ void main() {
 
   float depth = max(-viewPos.z, 0.1);
   float twinkle = 0.74 + 0.26 * sin(uTime * (0.7 + aMeta.y * 2.8) + aMeta.y * 43.0);
-  float size = aMeta.x * (1.0 + ring * 0.55 + mfall * 0.5 + squeeze * 0.16 + heartWave * 0.42);
+  float size = aMeta.x * (1.0 + ring * 0.55 + mfall * 0.5 + squeeze * 0.16 + heartWave * 0.42 + seedGlow * 0.55 + charge * 0.2);
   gl_PointSize = clamp(size * uPixelRatio * (23.0 / depth), 1.0, 26.0 * uPixelRatio);
 
-  vColor = aColor + vec3(1.0, 0.88, 0.8) * (ring * 0.22 + squeeze * 0.14 + heartWave * 0.34);
-  vAlpha = twinkle * aMeta.z * (1.0 + ring * 0.5 + mfall * 0.3 + squeeze * 0.18 + heartWave * 0.95) * uEnergy;
+  vColor = aColor + vec3(1.0, 0.88, 0.8) * (ring * 0.22 + squeeze * 0.14 + heartWave * 0.34 + charge * 0.28 + uHeartDrive * 0.065 + seedGlow * 0.18);
+  vAlpha = twinkle * aMeta.z * (1.0 + ring * 0.5 + mfall * 0.3 + squeeze * 0.18 + heartWave * 0.95 + seedGlow * 0.55 + charge * 0.22 + uHeartDrive * 0.18) * uEnergy;
 }
 `;
 
@@ -924,6 +978,8 @@ uniform vec3 uCoreCol;
 uniform float uEnergy;
 uniform float uBeat;
 uniform float uFill;
+uniform float uHeartDrive;
+uniform float uCharge;
 uniform vec2 uPointer;
 
 float hash(vec2 p) {
@@ -973,10 +1029,12 @@ void main() {
   base += neb * cloud * 0.42;
 
   // Luminous heart of the galaxy, sitting just behind the core stars
-  float pulse = 1.0 + uBeat * 0.68 - uFill * 0.18;
-  float core = exp(-r * r * 30.0) * 0.11 * pulse + exp(-r * r * 6.0) * 0.035 * (1.0 + uBeat * 0.5 - uFill * 0.16);
-  base += uCoreCol * core;
+  float pulse = 1.0 + uBeat * 0.68 - uFill * 0.18 + uCharge * 0.5;
+  float core = exp(-r * r * 30.0) * 0.11 * pulse + exp(-r * r * 6.0) * 0.035 * (1.0 + uBeat * 0.5 - uFill * 0.16 + uCharge * 0.35);
+  base += uCoreCol * core * (1.0 + uHeartDrive * 0.26);
   base += neb * cloud * 0.025 * uBeat;
+  base += neb * cloud * 0.022 * uHeartDrive;
+  base += uCoreCol * exp(-r * r * 16.0) * 0.035 * uCharge;
 
   // Vignette and a breath of film grain
   float vig = smoothstep(1.35, 0.35, length((uv - 0.5) * vec2(1.0, 0.92)));
@@ -1021,11 +1079,11 @@ void main() {
   const bgProg = createProgram(VERT_BG, FRAG_BG);
 
   const uP = {};
-  ['uView', 'uProj', 'uTime', 'uPixelRatio', 'uSpin', 'uMouse', 'uMouseStrength', 'uShockPos', 'uShockAge', 'uEnergy', 'uBeat', 'uFill', 'uBeatAge', 'uBeatWave']
+  ['uView', 'uProj', 'uTime', 'uPixelRatio', 'uSpin', 'uMouse', 'uMouseStrength', 'uShockPos', 'uShockAge', 'uShockPower', 'uSeedRipple', 'uEnergy', 'uBeat', 'uFill', 'uBeatAge', 'uBeatWave', 'uHeartDrive', 'uCharge']
     .forEach(name => { uP[name] = gl.getUniformLocation(particleProg, name); });
 
   const uB = {};
-  ['uRes', 'uTime', 'uNebA', 'uNebB', 'uNebC', 'uCoreCol', 'uEnergy', 'uBeat', 'uFill', 'uPointer']
+  ['uRes', 'uTime', 'uNebA', 'uNebB', 'uNebC', 'uCoreCol', 'uEnergy', 'uBeat', 'uFill', 'uHeartDrive', 'uCharge', 'uPointer']
     .forEach(name => { uB[name] = gl.getUniformLocation(bgProg, name); });
 
   // ---------------------------------------------------------------------------
@@ -1051,6 +1109,34 @@ void main() {
   const metaBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, metaBuf);
   gl.bufferData(gl.ARRAY_BUFFER, metas, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+
+  // Dynamic constellation stars share the particle shader and its uniforms
+  const seedCapacity = MAX_SEEDS * SEED_PARTICLES;
+  const seedPositions = new Float32Array(seedCapacity * 3);
+  const seedColors = new Float32Array(seedCapacity * 3);
+  const seedMetas = new Float32Array(seedCapacity * 3);
+  let seedParticleCount = 0;
+
+  const vaoSeeds = gl.createVertexArray();
+  gl.bindVertexArray(vaoSeeds);
+
+  const seedPosBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, seedPosBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, seedPositions.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+  const seedColorBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, seedColorBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, seedColors.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+  const seedMetaBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, seedMetaBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, seedMetas.byteLength, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(2);
   gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
 
@@ -1110,10 +1196,16 @@ void main() {
   let spin = 1;
   let pixelRatio = 1;
 
-  const shock = { active: false, age: -1, pos: [0, 0, 0] };
-  const pointer = { x: 0, y: 0, active: false, down: false, id: null, lastX: 0, lastY: 0, moved: 0, downTime: 0 };
+  const shock = { active: false, age: -1, maxAge: 2.7, power: 0.55, pos: [0, 0, 0] };
+  const pointer = { x: 0, y: 0, active: false, down: false, id: null, type: 'mouse', lastX: 0, lastY: 0, moved: 0, downTime: 0, lastMoveTime: 0, hoverTime: 0, suppressClick: false };
   const mouseWorld = { pos: [0, -100, 0], strength: 0 };
   const pointerNorm = [0.5, 0.5];
+  const charge = { pending: false, active: false, value: 0, x: 0, y: 0 };
+  const touches = new Map();
+  const gesture = { mode: 'none', startDist: 0, startAngle: 0, startZoom: 1, startYaw: 1 };
+  let seedMode = false;
+  let lastView = null;
+  let lastProj = null;
 
   // ---------------------------------------------------------------------------
   // Heartbeat state
@@ -1128,6 +1220,9 @@ void main() {
     age: 0,
     wave: 0,
     adrenaline: 0,
+    exertion: 0,
+    charge: 0,
+    drive: 0,
     cycle: 0,
     samples: []
   };
@@ -1147,7 +1242,10 @@ void main() {
 
   function updateHeart(dt, t) {
     heart.adrenaline *= Math.exp(-dt * 0.27);
-    const targetBpm = HEART_REST + Math.sin(t * 0.42) * 1.5 + heart.adrenaline * 34;
+    heart.exertion *= Math.exp(-dt * 0.16);
+    const chargeTarget = charge.active ? charge.value : 0;
+    heart.charge += (chargeTarget - heart.charge) * (1 - Math.exp(-dt * 6));
+    const targetBpm = HEART_REST + Math.sin(t * 0.42) * 1.5 + heart.adrenaline * 34 + heart.exertion * 20 + heart.charge * 26;
     heart.bpm += (targetBpm - heart.bpm) * (1 - Math.exp(-dt * 1.4));
     heart.phase += dt * heart.bpm / 60;
     if (heart.phase >= 1) {
@@ -1162,6 +1260,7 @@ void main() {
     heart.fill = smoothstep(0.46, 0.66, p) * (1 - smoothstep(0.86, 1.0, p));
     heart.age = p * 60 / heart.bpm;
     heart.wave = (1 - Math.exp(-heart.age * 24)) * Math.exp(-heart.age * 1.65) * (1 - smoothstep(0.84, 1.0, p));
+    heart.drive = clamp((heart.bpm - HEART_REST - 1.5) / 28, 0, 1);
   }
 
   let paletteIndex = 0;
@@ -1247,6 +1346,7 @@ void main() {
   const paletteNameEl = document.getElementById('paletteName');
   const orbitBtn = document.getElementById('orbitBtn');
   const paletteBtn = document.getElementById('paletteBtn');
+  const seedBtn = document.getElementById('seedBtn');
   const novaBtn = document.getElementById('novaBtn');
   const hideBtn = document.getElementById('hideBtn');
   const fsBtn = document.getElementById('fsBtn');
@@ -1256,8 +1356,12 @@ void main() {
   const heartIcon = document.getElementById('heartIcon');
   const ecgCanvas = document.getElementById('ecg');
   const ecgCtx = ecgCanvas.getContext('2d');
+  const constellationCanvas = document.getElementById('constellationLayer');
+  const constellationCtx = constellationCanvas.getContext('2d');
   let ecgW = 0;
   let ecgH = 0;
+  let overlayW = 0;
+  let overlayH = 0;
   document.getElementById('starCount').textContent = N.toLocaleString('en-US');
 
   function resizeEcg() {
@@ -1272,6 +1376,19 @@ void main() {
       ecgCanvas.height = h;
     }
     ecgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function resizeOverlay() {
+    overlayW = Math.max(1, window.innerWidth);
+    overlayH = Math.max(1, window.innerHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(overlayW * dpr);
+    const h = Math.round(overlayH * dpr);
+    if (constellationCanvas.width !== w || constellationCanvas.height !== h) {
+      constellationCanvas.width = w;
+      constellationCanvas.height = h;
+    }
+    constellationCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   function seedEcgHistory() {
@@ -1311,7 +1428,7 @@ void main() {
     ctx.stroke();
 
     const mid = h * 0.67;
-    const amp = h * 0.45;
+    const amp = h * (0.45 + heart.drive * 0.05);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
     ctx.beginPath();
     ctx.moveTo(0, Math.round(mid) + 0.5);
@@ -1350,11 +1467,11 @@ void main() {
       lastY = y;
     }
     ctx.strokeStyle = grad;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.8 + heart.drive * 0.5;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(255, 120, 160, 0.9)';
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 10 + heart.drive * 3;
     if (started) ctx.stroke();
     ctx.restore();
 
@@ -1371,9 +1488,11 @@ void main() {
   }
 
   resizeEcg();
+  resizeOverlay();
   seedEcgHistory();
   window.addEventListener('resize', () => {
     resizeEcg();
+    resizeOverlay();
     drawEcg();
   });
 
@@ -1384,6 +1503,458 @@ void main() {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
   }
+
+  function vibrate(pattern) {
+    if (!navigator.vibrate) return;
+    try { navigator.vibrate(pattern); } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // Persistent constellations
+  // ---------------------------------------------------------------------------
+  const SEED_STORAGE_KEY = 'lumen.constellations.v1';
+  const seedAdjectives = [
+    'Quiet', 'Amber', 'Hollow', 'Drifting', 'Silver', 'Velvet', 'Distant', 'Falling',
+    'Hidden', 'Gentle', 'Broken', 'Radiant', 'Patient', 'Wandering', 'Golden', 'Pale'
+  ];
+  const seedNouns = [
+    'Crown', 'Loom', 'Harbor', 'Lantern', 'Spindle', 'Choir', 'Compass', 'Orchard',
+    'Thread', 'Vessel', 'Ember', 'Gate', 'Kite', 'Mirror', 'Tide', 'Signal'
+  ];
+  const builtinSeedSpecs = [
+    { x: 5.2, z: 2.4, name: 'The Quiet Loom' },
+    { x: -6.1, z: -2.0, name: 'The Amber Gate' },
+    { x: 1.6, z: -6.8, name: 'The Hidden Choir' }
+  ];
+  let seeds = [];
+  let seedRipple = { active: false, age: 99, x: 0, z: 0, strength: 1 };
+  let hoveredSeed = null;
+  let focusedSeed = null;
+  let focusUntil = 0;
+  let seedNameCursor = 0;
+  const seedColorTmp = [0, 0, 0];
+
+  function hashString(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function readSeedStore() {
+    try {
+      const raw = localStorage.getItem(SEED_STORAGE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return data && typeof data === 'object' ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function seedLayout(spec) {
+    const rnd = mulberry32(hashString(spec.name + '|' + Number(spec.x).toFixed(2) + '|' + Number(spec.z).toFixed(2)));
+    const anchors = [];
+    for (let i = 0; i < 5; i++) {
+      const angle = (i / 5) * TAU + (rnd() - 0.5) * 0.7 + 0.4;
+      const radius = 0.42 + rnd() * 0.68;
+      anchors.push({
+        x: Math.cos(angle) * radius,
+        y: (rnd() - 0.5) * 0.16,
+        z: Math.sin(angle) * radius,
+        size: 1.8 + rnd() * 1.25,
+        bright: 0.95 + rnd() * 0.3
+      });
+    }
+    const dust = [];
+    for (let i = 0; i < SEED_PARTICLES - 5; i++) {
+      const angle = rnd() * TAU;
+      const radius = 0.16 + Math.pow(rnd(), 0.7) * 1.45;
+      dust.push({
+        x: Math.cos(angle) * radius,
+        y: (rnd() - 0.5) * 0.24 * (0.4 + radius * 0.35),
+        z: Math.sin(angle) * radius,
+        size: 0.45 + Math.pow(rnd(), 1.8) * 1.05,
+        bright: 0.25 + rnd() * 0.32
+      });
+    }
+    return { anchors, dust, hue: rnd(), spin: (rnd() - 0.5) * 0.6 };
+  }
+
+  function makeSeed(spec, builtin, discoveredSet, age = 2) {
+    const layout = seedLayout(spec);
+    return {
+      x: Number(spec.x),
+      z: Number(spec.z),
+      name: String(spec.name),
+      builtin,
+      age,
+      discovered: discoveredSet ? discoveredSet.has(String(spec.name)) : false,
+      discoveredAt: -100,
+      hue: layout.hue,
+      spin: layout.spin,
+      anchors: layout.anchors,
+      dust: layout.dust
+    };
+  }
+
+  function loadSeeds() {
+    const store = readSeedStore();
+    const discovered = new Set(Array.isArray(store?.discovered) ? store.discovered.map(String) : []);
+    seeds = builtinSeedSpecs.map(spec => makeSeed(spec, true, discovered));
+    const userSpecs = Array.isArray(store?.seeds) ? store.seeds.slice(0, MAX_USER_SEEDS) : [];
+    for (const spec of userSpecs) {
+      if (!spec || !Number.isFinite(spec.x) || !Number.isFinite(spec.z) || typeof spec.name !== 'string') continue;
+      const name = spec.name.trim().slice(0, 44);
+      if (!name || seeds.some(s => s.name === name)) continue;
+      const seed = makeSeed({ x: clamp(spec.x, -9.2, 9.2), z: clamp(spec.z, -9.2, 9.2), name }, false, discovered);
+      seed.discovered = true;
+      seeds.push(seed);
+    }
+  }
+
+  function saveSeeds() {
+    const payload = {
+      seeds: seeds.filter(s => !s.builtin).map(s => ({ x: Number(s.x.toFixed(3)), z: Number(s.z.toFixed(3)), name: s.name })),
+      discovered: seeds.filter(s => s.discovered).map(s => s.name)
+    };
+    try { localStorage.setItem(SEED_STORAGE_KEY, JSON.stringify(payload)); } catch (_) {}
+  }
+
+  function makeSeedName() {
+    const total = seedAdjectives.length * seedNouns.length;
+    for (let i = 0; i < total; i++) {
+      const idx = (seedNameCursor + i * 7) % total;
+      const name = 'The ' + seedAdjectives[idx % seedAdjectives.length] + ' ' + seedNouns[Math.floor(idx / seedAdjectives.length) % seedNouns.length];
+      if (!seeds.some(s => s.name === name)) {
+        seedNameCursor = idx + 1;
+        return name;
+      }
+    }
+    return 'The Unnamed Light ' + (seeds.length + 1);
+  }
+
+  function rotateGalaxyPoint(x, z) {
+    const r = Math.hypot(x, z);
+    const ang = time * spin * (0.22 / (1 + r * 0.34));
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    return [x * ca - z * sa, x * sa + z * ca];
+  }
+
+  function worldToGalaxyLocal(x, z) {
+    const r = Math.hypot(x, z);
+    const ang = time * spin * (0.22 / (1 + r * 0.34));
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    return [x * ca + z * sa, -x * sa + z * ca];
+  }
+
+  function seedWorldPoint(seed, ox, oy, oz) {
+    return (() => {
+      const lx = seed.x + ox;
+      const lz = seed.z + oz;
+      const r = Math.hypot(lx, lz);
+      const ang = time * spin * (0.22 / (1 + r * 0.34));
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      return [lx * ca - lz * sa, oy, lx * sa + lz * ca];
+    })();
+  }
+
+  function seedGrowth(seed) {
+    if (seed.builtin) return 1;
+    return smoothstep(0, 1, clamp(seed.age / 1.4, 0, 1));
+  }
+
+  function seedOffsetWorld(seed, off, grow) {
+    const angle = seed.spin + (1 - grow) * 1.8;
+    const scale = 0.18 + 0.82 * grow;
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    const ox = (off.x * ca - off.z * sa) * scale;
+    const oz = (off.x * sa + off.z * ca) * scale;
+    return seedWorldPoint(seed, ox, off.y * scale, oz);
+  }
+
+  function projectPoint(p, view, proj) {
+    if (!view || !proj) return null;
+    const vx = view[0] * p[0] + view[4] * p[1] + view[8] * p[2] + view[12];
+    const vy = view[1] * p[0] + view[5] * p[1] + view[9] * p[2] + view[13];
+    const vz = view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14];
+    const cw = proj[3] * vx + proj[7] * vy + proj[11] * vz + proj[15];
+    if (cw <= 0.001) return null;
+    const cx = proj[0] * vx + proj[4] * vy + proj[8] * vz + proj[12];
+    const cy = proj[1] * vx + proj[5] * vy + proj[9] * vz + proj[13];
+    return { x: (cx / cw * 0.5 + 0.5) * overlayW, y: (0.5 - cy / cw * 0.5) * overlayH };
+  }
+
+  function refreshSeedParticles() {
+    const pal = palettes[paletteIndex];
+    let n = 0;
+    for (const seed of seeds) {
+      const grow = seedGrowth(seed);
+      const scale = 0.18 + 0.82 * grow;
+      const angle = seed.spin + (1 - grow) * 1.8;
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      const fade = (0.35 + 0.65 * grow) * (seed.builtin ? 0.5 : 0.9);
+      samplePalette(pal, seed.hue, seedColorTmp, 0);
+      const baseR = seedColorTmp[0];
+      const baseG = seedColorTmp[1];
+      const baseB = seedColorTmp[2];
+      const push = (off, anchor) => {
+        const ox = (off.x * ca - off.z * sa) * scale;
+        const oz = (off.x * sa + off.z * ca) * scale;
+        seedPositions[n * 3] = seed.x + ox;
+        seedPositions[n * 3 + 1] = off.y * scale;
+        seedPositions[n * 3 + 2] = seed.z + oz;
+        const warm = anchor ? 0.22 : 0;
+        seedColors[n * 3] = Math.min(1, baseR + warm);
+        seedColors[n * 3 + 1] = Math.min(1, baseG + warm * 0.82);
+        seedColors[n * 3 + 2] = Math.min(1, baseB + warm * 0.9);
+        seedMetas[n * 3] = off.size;
+        seedMetas[n * 3 + 1] = seed.hue;
+        seedMetas[n * 3 + 2] = off.bright * fade;
+        n++;
+      };
+      for (const anchor of seed.anchors) push(anchor, true);
+      for (const dust of seed.dust) push(dust, false);
+    }
+    seedParticleCount = n;
+    gl.bindBuffer(gl.ARRAY_BUFFER, seedPosBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, seedPositions.subarray(0, n * 3));
+    gl.bindBuffer(gl.ARRAY_BUFFER, seedColorBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, seedColors.subarray(0, n * 3));
+    gl.bindBuffer(gl.ARRAY_BUFFER, seedMetaBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, seedMetas.subarray(0, n * 3));
+  }
+
+  function discoverSeed(seed) {
+    if (!seed || seed.discovered) return;
+    seed.discovered = true;
+    seed.discoveredAt = time;
+    saveSeeds();
+    toast('Constellation discovered: ' + seed.name);
+    vibrate([8, 36, 8]);
+  }
+
+  function findSeedAt(clientX, clientY, { includeDiscovered = true, radius = 86 } = {}) {
+    let best = null;
+    let bestDist = radius;
+    for (const seed of seeds) {
+      if (!includeDiscovered && seed.discovered) continue;
+      const cp = projectPoint(seedOffsetWorld(seed, { x: 0, y: 0, z: 0 }, seedGrowth(seed)), lastView, lastProj);
+      if (!cp) continue;
+      const d = Math.hypot(clientX - cp.x, clientY - cp.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = seed;
+      }
+    }
+    return best;
+  }
+
+  function findUndiscoveredSeedAt(clientX, clientY) {
+    return findSeedAt(clientX, clientY, { includeDiscovered: false, radius: 74 });
+  }
+
+  function plantSeed(clientX, clientY) {
+    if (seeds.filter(s => !s.builtin).length >= MAX_USER_SEEDS) {
+      toast('The sky is full');
+      return false;
+    }
+    const world = pointerToWorld(clientX, clientY);
+    let wx = world[0];
+    let wz = world[2];
+    const wr = Math.hypot(wx, wz);
+    if (wr > 9.2) {
+      wx *= 9.2 / wr;
+      wz *= 9.2 / wr;
+    }
+    if (seeds.some(s => {
+      const sp = seedWorldPoint(s, 0, 0, 0);
+      return Math.hypot(sp[0] - wx, sp[2] - wz) < 1.05;
+    })) {
+      toast('A constellation already lives here');
+      return false;
+    }
+    const local = worldToGalaxyLocal(wx, wz);
+    const seed = makeSeed({ x: Number(local[0].toFixed(3)), z: Number(local[1].toFixed(3)), name: makeSeedName() }, false, null, 0);
+    seed.discovered = true;
+    seed.discoveredAt = time;
+    seeds.push(seed);
+    seedRipple = { active: true, age: 0, x: seed.x, z: seed.z, strength: 1 };
+    focusedSeed = seed;
+    focusUntil = time + 5;
+    saveSeeds();
+    toast('Constellation planted: ' + seed.name);
+    vibrate([12, 24, 12]);
+    return true;
+  }
+
+  function setSeedMode(value, announce = true) {
+    seedMode = value;
+    seedBtn.classList.toggle('is-on', value);
+    seedBtn.setAttribute('aria-pressed', String(value));
+    document.body.classList.toggle('seed-mode', value);
+    if (announce) toast(value ? 'Seed mode: click the galaxy to plant' : 'Seed mode off');
+  }
+
+  function drawOverlay(view, proj) {
+    const ctx = constellationCtx;
+    const w = overlayW;
+    const h = overlayH;
+    ctx.clearRect(0, 0, w, h);
+    const accent = palettes[paletteIndex].accent;
+    const uiHidden = document.body.classList.contains('ui-hidden');
+
+    // Charge meter follows the pointer or touch point
+    if (charge.active) {
+      const val = charge.value;
+      const cx = charge.x;
+      const cy = charge.y;
+      const r = 26 + val * 8;
+      ctx.save();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, TAU);
+      ctx.stroke();
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = accent;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 12 + val * 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.025, val));
+      ctx.stroke();
+      if (val > 0.98) {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 14);
+        ctx.globalAlpha = 0.35 + pulse * 0.35;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 6 + pulse * 3, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (uiHidden) {
+      hoveredSeed = null;
+      return;
+    }
+
+    let nearest = null;
+    let nearestDist = 86;
+    const projected = [];
+    for (const seed of seeds) {
+      const grow = seedGrowth(seed);
+      const cp = projectPoint(seedOffsetWorld(seed, { x: 0, y: 0, z: 0 }, grow), view, proj);
+      if (!cp) {
+        projected.push(null);
+        continue;
+      }
+      const entry = { seed, cp, grow, anchors: [] };
+      for (const anchor of seed.anchors) {
+        entry.anchors.push(projectPoint(seedOffsetWorld(seed, anchor, grow), view, proj));
+      }
+      projected.push(entry);
+      if (pointer.active && !pointer.down) {
+        const d = Math.hypot(pointer.x - cp.x, pointer.y - cp.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearest = seed;
+        }
+      }
+    }
+    hoveredSeed = nearest;
+    if (hoveredSeed && !hoveredSeed.discovered) discoverSeed(hoveredSeed);
+
+    for (const entry of projected) {
+      if (!entry) continue;
+      const { seed, cp, anchors } = entry;
+      const active = seed === hoveredSeed || (seed === focusedSeed && time < focusUntil);
+      if (!seed.discovered && !active) continue;
+      const recent = time - seed.discoveredAt < 6.5;
+      const alpha = active ? 0.95 : (recent ? 0.85 : 0.55);
+
+      ctx.save();
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = active ? 1.8 : (recent ? 1.3 : 1.1);
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = active ? 12 : (recent ? 8 : 6);
+      ctx.beginPath();
+      let started = false;
+      let firstPoint = null;
+      let lastPoint = null;
+      for (const a of anchors) {
+        if (!a) continue;
+        if (!started) {
+          ctx.moveTo(a.x, a.y);
+          firstPoint = a;
+          started = true;
+        } else {
+          ctx.lineTo(a.x, a.y);
+        }
+        lastPoint = a;
+      }
+      if (started && firstPoint && lastPoint && firstPoint !== lastPoint) {
+        ctx.lineTo(firstPoint.x, firstPoint.y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowBlur = 9;
+      for (const a of anchors) {
+        if (!a) continue;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, active ? 2.4 : (recent ? 2 : 1.7), 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (active || recent) {
+        const label = seed.name.toUpperCase();
+        ctx.save();
+        ctx.font = '600 10px Inter, ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(label).width;
+        const lx = clamp(cp.x, tw / 2 + 18, w - tw / 2 - 18);
+        const ly = clamp(cp.y - 46, 74, h - 74);
+        const bw = tw + 22;
+        const bh = 22;
+        ctx.fillStyle = 'rgba(6, 9, 22, 0.62)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(lx - bw / 2, ly - bh / 2, bw, bh, 11);
+        else ctx.rect(lx - bw / 2, ly - bh / 2, bw, bh);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(244, 247, 255, 0.9)';
+        ctx.fillText(label, lx, ly + 0.5);
+        ctx.restore();
+      }
+    }
+  }
+
+  function updateSeeds(dt, view, proj) {
+    for (const seed of seeds) {
+      if (!seed.builtin) seed.age = Math.min(seed.age + dt, 3);
+      seed.spin += dt * (0.05 + seed.hue * 0.07) * (seed.builtin ? 0.8 : 1);
+    }
+    if (seedRipple.active) {
+      seedRipple.age += dt;
+      if (seedRipple.age > 2.6) seedRipple.active = false;
+    }
+    refreshSeedParticles();
+    drawOverlay(view, proj);
+  }
+
+  loadSeeds();
 
   function setAutoOrbit(value, announce) {
     autoOrbit = value;
@@ -1408,23 +1979,27 @@ void main() {
     document.body.classList.toggle('ui-hidden', hidden);
   }
 
-  function ignite(clientX, clientY, jolt = true) {
+  function ignite(clientX, clientY, { jolt = true, power = 0.55 } = {}) {
     const world = pointerToWorld(clientX, clientY);
     shock.active = true;
     shock.age = 0;
+    shock.power = power;
+    shock.maxAge = 2.7 + power * 0.55;
     shock.pos = world;
-    zoomKick = -0.035;
-    if (jolt) heart.adrenaline = Math.min(1.3, heart.adrenaline + 0.72);
+    zoomKick = -0.035 * (0.65 + power * 0.7);
+    if (jolt) heart.adrenaline = Math.min(1.55, heart.adrenaline + 0.42 + power * 0.58);
 
     flashEl.style.left = clientX + 'px';
     flashEl.style.top = clientY + 'px';
     if (flashEl.getAnimations) flashEl.getAnimations().forEach(a => a.cancel());
+    const flashScale = 4.5 + power * 4.5;
     flashEl.animate([
       { transform: 'translate(-50%, -50%) scale(0.15)', opacity: 0.7 },
-      { transform: 'translate(-50%, -50%) scale(5.5)', opacity: 0.22, offset: 0.2 },
-      { transform: 'translate(-50%, -50%) scale(15)', opacity: 0 }
-    ], { duration: 1050, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+      { transform: `translate(-50%, -50%) scale(${flashScale.toFixed(2)})`, opacity: 0.22, offset: 0.2 },
+      { transform: `translate(-50%, -50%) scale(${(flashScale * 2.8).toFixed(2)})`, opacity: 0 }
+    ], { duration: 900 + power * 500, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
 
+    if (power > 0.72) vibrate(power > 1.15 ? [20, 32, 42] : [14, 26, 24]);
     lastInteract = performance.now();
   }
 
@@ -1436,9 +2011,13 @@ void main() {
     hasInteracted = true;
     cyclePalette();
   });
+  seedBtn.addEventListener('click', () => {
+    hasInteracted = true;
+    setSeedMode(!seedMode);
+  });
   novaBtn.addEventListener('click', () => {
     hasInteracted = true;
-    ignite(window.innerWidth / 2, window.innerHeight * 0.5);
+    ignite(window.innerWidth / 2, window.innerHeight * 0.5, { power: 0.65 });
   });
   hideBtn.addEventListener('click', () => setUiHidden(true));
   showUiBtn.addEventListener('click', () => setUiHidden(false));
@@ -1466,6 +2045,11 @@ void main() {
     } else if (e.key === 'p' || e.key === 'P') {
       hasInteracted = true;
       cyclePalette();
+    } else if (e.key === 's' || e.key === 'S') {
+      hasInteracted = true;
+      setSeedMode(!seedMode);
+    } else if (e.key === 'Escape') {
+      if (seedMode) setSeedMode(false);
     } else if (e.key === 'h' || e.key === 'H') {
       setUiHidden(!document.body.classList.contains('ui-hidden'));
     } else if (e.key === 'o' || e.key === 'O') {
@@ -1483,69 +2067,282 @@ void main() {
   // ---------------------------------------------------------------------------
   // Canvas pointer controls
   // ---------------------------------------------------------------------------
+  function addExertion(speed, gain) {
+    if (!Number.isFinite(speed) || speed <= 0) return;
+    heart.exertion = clamp(heart.exertion + Math.min(speed, 2600) * gain, 0, 1);
+  }
+
+  function pointerMoveLimit() {
+    return pointer.type === 'touch' ? 14 : 7;
+  }
+
+  function beginPinch() {
+    const pts = [...touches.values()];
+    if (pts.length < 2) return;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    gesture.mode = 'pinch';
+    gesture.startDist = Math.max(1, Math.hypot(dx, dy));
+    gesture.startAngle = Math.atan2(dy, dx);
+    gesture.startZoom = cam.tZoom;
+    gesture.startYaw = cam.tYaw;
+    charge.pending = false;
+    charge.active = false;
+    charge.value = 0;
+    pointer.moved = 999;
+    document.body.classList.remove('dragging');
+    document.body.classList.add('gesturing');
+  }
+
+  function updatePinch() {
+    const pts = [...touches.values()];
+    if (pts.length < 2 || gesture.mode !== 'pinch') return;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const ratio = dist / gesture.startDist;
+    cam.tZoom = clamp(gesture.startZoom / ratio, 0.55, 1.85);
+    let dAng = Math.atan2(dy, dx) - gesture.startAngle;
+    dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+    cam.tYaw = gesture.startYaw + dAng * 0.9;
+    heart.exertion = clamp(heart.exertion + 0.005, 0, 1);
+    lastInteract = performance.now();
+  }
+
+  function adoptTouch(id) {
+    const t = touches.get(id);
+    if (!t) return;
+    const now = performance.now();
+    pointer.id = id;
+    pointer.type = 'touch';
+    pointer.x = t.x;
+    pointer.y = t.y;
+    pointer.lastX = t.x;
+    pointer.lastY = t.y;
+    pointer.moved = 0;
+    pointer.down = true;
+    pointer.active = true;
+    pointer.suppressClick = true;
+    pointer.downTime = now;
+    pointer.lastMoveTime = now;
+    pointer.hoverTime = now;
+    charge.pending = false;
+    charge.active = false;
+    charge.value = 0;
+    gesture.mode = 'none';
+    document.body.classList.remove('gesturing');
+    document.body.classList.add('dragging');
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     hasInteracted = true;
+    const now = performance.now();
+    lastInteract = now;
+
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      if (touches.size === 1) {
+        pointer.down = true;
+        pointer.id = e.pointerId;
+        pointer.type = 'touch';
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.active = true;
+        pointer.lastX = e.clientX;
+        pointer.lastY = e.clientY;
+        pointer.moved = 0;
+        pointer.downTime = now;
+        pointer.lastMoveTime = now;
+        pointer.hoverTime = now;
+        pointer.suppressClick = false;
+        charge.pending = !seedMode;
+        charge.active = false;
+        charge.value = 0;
+        document.body.classList.add('dragging');
+      } else if (touches.size === 2) {
+        beginPinch();
+      }
+      return;
+    }
+
     pointer.down = true;
     pointer.id = e.pointerId;
+    pointer.type = e.pointerType || 'mouse';
     pointer.x = e.clientX;
     pointer.y = e.clientY;
     pointer.active = true;
     pointer.lastX = e.clientX;
     pointer.lastY = e.clientY;
     pointer.moved = 0;
-    pointer.downTime = performance.now();
-    lastInteract = performance.now();
+    pointer.downTime = now;
+    pointer.lastMoveTime = now;
+    pointer.hoverTime = now;
+    pointer.suppressClick = false;
+    charge.pending = !seedMode && !e.shiftKey;
+    charge.active = false;
+    charge.value = 0;
+    lastInteract = now;
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     document.body.classList.add('dragging');
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    const now = performance.now();
+    if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (gesture.mode === 'pinch') {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.active = true;
+        updatePinch();
+        return;
+      }
+      if (e.pointerId !== pointer.id) return;
+    }
+
+    const prevX = pointer.x;
+    const prevY = pointer.y;
+    const prevHoverTime = pointer.hoverTime;
     pointer.x = e.clientX;
     pointer.y = e.clientY;
     pointer.active = true;
+
     if (pointer.down && e.pointerId === pointer.id) {
       const dx = e.clientX - pointer.lastX;
       const dy = e.clientY - pointer.lastY;
+      if (dx || dy) {
+        const dtm = Math.max(8, now - pointer.lastMoveTime);
+        pointer.lastMoveTime = now;
+        addExertion(Math.hypot(dx, dy) / dtm * 1000, 0.000045);
+      }
       pointer.lastX = e.clientX;
       pointer.lastY = e.clientY;
       pointer.moved += Math.abs(dx) + Math.abs(dy);
+      if (pointer.moved >= pointerMoveLimit()) {
+        charge.pending = false;
+        charge.active = false;
+        charge.value = 0;
+      }
       cam.tYaw -= dx * 0.0055;
       cam.tPitch = clamp(cam.tPitch + dy * 0.0035, 0.08, 1.32);
-      lastInteract = performance.now();
+      lastInteract = now;
+    } else {
+      const dtm = Math.max(8, now - (prevHoverTime || now));
+      if (dtm < 400) addExertion(Math.hypot(e.clientX - prevX, e.clientY - prevY) / dtm * 1000, 0.000026);
     }
+    pointer.hoverTime = now;
   });
 
-  function endPointer(e) {
+  function finishPointer(e, cancelled = false) {
+    if (e.pointerType === 'touch') {
+      touches.delete(e.pointerId);
+      if (gesture.mode === 'pinch') {
+        if (touches.size === 1) {
+          adoptTouch(touches.keys().next().value);
+        } else if (touches.size === 0) {
+          pointer.down = false;
+          pointer.active = false;
+          charge.pending = false;
+          charge.active = false;
+          charge.value = 0;
+          gesture.mode = 'none';
+          document.body.classList.remove('dragging', 'gesturing');
+        }
+        lastInteract = performance.now();
+        return;
+      }
+      if (e.pointerId !== pointer.id) return;
+    }
     if (!pointer.down || e.pointerId !== pointer.id) return;
     pointer.down = false;
-    document.body.classList.remove('dragging');
-    const held = performance.now() - pointer.downTime;
-    if (pointer.moved < 7 && held < 450) {
-      ignite(e.clientX, e.clientY);
+    document.body.classList.remove('dragging', 'gesturing');
+    const now = performance.now();
+    const held = now - pointer.downTime;
+    const moved = pointer.moved < pointerMoveLimit();
+    const chargeValue = moved && held > 160 ? clamp((held - 160) / 1900, 0, 1) : 0;
+
+    if (!cancelled && moved && !pointer.suppressClick) {
+      if (seedMode || e.shiftKey) {
+        const planted = plantSeed(e.clientX, e.clientY);
+        if (planted) setSeedMode(false, false);
+        else if (seedMode && seeds.filter(s => !s.builtin).length >= MAX_USER_SEEDS) setSeedMode(false, false);
+      } else {
+        const quick = held < 450 && chargeValue < 0.05;
+        const hidden = quick ? findUndiscoveredSeedAt(e.clientX, e.clientY) : null;
+        if (hidden) {
+          discoverSeed(hidden);
+        } else {
+          if (quick) {
+            const near = findSeedAt(e.clientX, e.clientY);
+            if (near && near.discovered) {
+              focusedSeed = near;
+              focusUntil = time + 5;
+            }
+          }
+          const power = chargeValue > 0 ? 0.55 + chargeValue * 0.95 : 0.55;
+          ignite(e.clientX, e.clientY, { power });
+        }
+      }
     }
+    pointer.suppressClick = false;
+    charge.pending = false;
+    charge.active = false;
+    charge.value = 0;
     if (e.pointerType !== 'mouse') pointer.active = false;
-    lastInteract = performance.now();
+    lastInteract = now;
   }
-  canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', () => {
+
+  canvas.addEventListener('pointerup', (e) => finishPointer(e, false));
+  canvas.addEventListener('pointercancel', (e) => {
+    if (e.pointerType === 'touch') {
+      touches.delete(e.pointerId);
+      if (touches.size === 1) {
+        adoptTouch(touches.keys().next().value);
+        return;
+      }
+      if (touches.size > 1) {
+        beginPinch();
+        return;
+      }
+    }
     pointer.down = false;
     pointer.active = false;
-    document.body.classList.remove('dragging');
+    pointer.suppressClick = false;
+    charge.pending = false;
+    charge.active = false;
+    charge.value = 0;
+    gesture.mode = 'none';
+    document.body.classList.remove('dragging', 'gesturing');
   });
   canvas.addEventListener('pointerenter', (e) => {
+    pointer.type = e.pointerType || 'mouse';
     pointer.x = e.clientX;
     pointer.y = e.clientY;
+    pointer.hoverTime = performance.now();
     pointer.active = true;
   });
   canvas.addEventListener('pointerleave', () => {
     if (!pointer.down) pointer.active = false;
+  });
+  window.addEventListener('blur', () => {
+    touches.clear();
+    pointer.down = false;
+    pointer.active = false;
+    pointer.suppressClick = false;
+    charge.pending = false;
+    charge.active = false;
+    charge.value = 0;
+    gesture.mode = 'none';
+    document.body.classList.remove('dragging', 'gesturing');
   });
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     hasInteracted = true;
     cam.tZoom = clamp(cam.tZoom * Math.exp(e.deltaY * 0.0009), 0.55, 1.85);
+    heart.exertion = clamp(heart.exertion + 0.05, 0, 1);
     lastInteract = performance.now();
   }, { passive: false });
 
@@ -1611,11 +2408,26 @@ void main() {
     cam.zoom += (cam.tZoom - cam.zoom) * (1 - Math.exp(-dt * 5.0));
     zoomKick *= Math.exp(-dt * 5.5);
 
+    // Hold-to-charge builds while the pointer stays still
+    if (charge.pending && pointer.down) {
+      const held = performance.now() - pointer.downTime;
+      if (pointer.moved >= pointerMoveLimit()) {
+        charge.pending = false;
+        charge.active = false;
+        charge.value = 0;
+      } else if (held > 160) {
+        charge.active = true;
+        charge.x = pointer.x;
+        charge.y = pointer.y;
+        charge.value = clamp((held - 160) / 1900, 0, 1);
+      }
+    }
+
     // Intro fade and shockwave age
     energy += (1 - energy) * (1 - Math.exp(-dt * 1.4));
     if (shock.active) {
       shock.age += dt;
-      if (shock.age > 2.7) {
+      if (shock.age > shock.maxAge) {
         shock.active = false;
         shock.age = -1;
       }
@@ -1627,7 +2439,7 @@ void main() {
     while (heart.samples.length && heart.samples[0].t < time - ECG_WINDOW - 0.2) heart.samples.shift();
     const shownBpm = String(Math.round(heart.bpm));
     if (bpmEl.textContent !== shownBpm) bpmEl.textContent = shownBpm;
-    heartIcon.style.transform = `scale(${(1 + heart.beat * 0.3).toFixed(3)})`;
+    heartIcon.style.transform = `scale(${(1 + heart.beat * (0.3 + heart.drive * 0.14)).toFixed(3)})`;
     if (!document.body.classList.contains('ui-hidden')) drawEcg();
 
     // Pointer vortex follows the cursor across the galaxy plane
@@ -1648,6 +2460,9 @@ void main() {
     const { eye } = cameraEye();
     const view = lookAt(eye, [0, 0, 0], [0, 1, 0]);
     const proj = perspective(FOV, aspect, 0.1, 200);
+    lastView = view;
+    lastProj = proj;
+    updateSeeds(dt, view, proj);
 
     // Background pass
     gl.disable(gl.BLEND);
@@ -1663,6 +2478,8 @@ void main() {
     gl.uniform1f(uB.uEnergy, energy);
     gl.uniform1f(uB.uBeat, heart.beat);
     gl.uniform1f(uB.uFill, heart.fill);
+    gl.uniform1f(uB.uHeartDrive, heart.drive);
+    gl.uniform1f(uB.uCharge, charge.active ? charge.value : 0);
     gl.uniform2f(uB.uPointer, pointerNorm[0], pointerNorm[1]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1680,12 +2497,31 @@ void main() {
     gl.uniform1f(uP.uMouseStrength, mouseWorld.strength);
     gl.uniform3f(uP.uShockPos, shock.pos[0], shock.pos[1], shock.pos[2]);
     gl.uniform1f(uP.uShockAge, shock.active ? shock.age : -1.0);
+    gl.uniform1f(uP.uShockPower, shock.power);
+    let rippleX = 0;
+    let rippleZ = 0;
+    let rippleAge = -1;
+    let rippleStrength = 0;
+    if (seedRipple.active) {
+      const rotated = rotateGalaxyPoint(seedRipple.x, seedRipple.z);
+      rippleX = rotated[0];
+      rippleZ = rotated[1];
+      rippleAge = seedRipple.age;
+      rippleStrength = seedRipple.strength;
+    }
+    gl.uniform4f(uP.uSeedRipple, rippleX, rippleZ, rippleAge, rippleStrength);
     gl.uniform1f(uP.uEnergy, energy);
     gl.uniform1f(uP.uBeat, heart.beat);
     gl.uniform1f(uP.uFill, heart.fill);
     gl.uniform1f(uP.uBeatAge, heart.age);
     gl.uniform1f(uP.uBeatWave, heart.wave);
+    gl.uniform1f(uP.uHeartDrive, heart.drive);
+    gl.uniform1f(uP.uCharge, charge.active ? charge.value : 0);
     gl.drawArrays(gl.POINTS, 0, N);
+    if (seedParticleCount > 0) {
+      gl.bindVertexArray(vaoSeeds);
+      gl.drawArrays(gl.POINTS, 0, seedParticleCount);
+    }
 
     gl.bindVertexArray(null);
     requestAnimationFrame(frame);
@@ -1694,7 +2530,7 @@ void main() {
   // Reveal the interface, then let the galaxy introduce itself with a gentle pulse
   requestAnimationFrame(() => document.body.classList.add('loaded'));
   setTimeout(() => {
-    if (!hasInteracted && !document.hidden) ignite(window.innerWidth / 2, window.innerHeight * 0.5, false);
+    if (!hasInteracted && !document.hidden) ignite(window.innerWidth / 2, window.innerHeight * 0.5, { jolt: false, power: 0.35 });
   }, 1100);
 
   requestAnimationFrame((now) => {
