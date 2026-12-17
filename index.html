@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lumen · A Pocket Galaxy</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<meta name="description" content="An interactive 120,000-star particle galaxy rendered with WebGL 2.">
+<meta name="description" content="An interactive 120,000-star particle galaxy with a living heartbeat, rendered with WebGL 2.">
 <meta name="theme-color" content="#03040c">
 <meta property="og:title" content="Lumen · A Pocket Galaxy">
-<meta property="og:description" content="An interactive 120,000-star particle galaxy rendered with WebGL 2.">
+<meta property="og:description" content="An interactive 120,000-star particle galaxy with a living heartbeat, rendered with WebGL 2.">
 <meta property="og:type" content="website">
 <style>
   :root {
@@ -204,6 +204,46 @@
     text-transform: uppercase;
     color: rgba(220, 228, 255, 0.46);
   }
+
+  .top-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 14px;
+  }
+  .pulse-value { display: inline-flex; align-items: center; gap: 6px; }
+  .pulse-value .unit {
+    margin-left: 1px;
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(220, 228, 255, 0.48);
+  }
+  .heart-icon {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: #ff8fab;
+    filter: drop-shadow(0 0 6px rgba(255, 143, 171, 0.75));
+    transform-origin: 50% 55%;
+    will-change: transform;
+  }
+  .pulse-monitor {
+    position: relative;
+    width: 252px;
+    height: 52px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background:
+      radial-gradient(120% 170% at 100% 50%, rgba(255, 126, 160, 0.11), transparent 62%),
+      rgba(8, 11, 26, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 10px 30px rgba(0, 0, 0, 0.18);
+    overflow: hidden;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .pulse-monitor canvas { display: block; width: 100%; height: 100%; }
 
   .hud-bottom {
     bottom: 0;
@@ -423,18 +463,50 @@
   }
   @media (max-width: 720px) {
     .tagline { display: none; }
-    .telemetry { gap: 16px; }
+    .hud-top { gap: 14px; }
+    .brand { gap: 12px; }
+    .top-right { gap: 10px; }
+    .telemetry { gap: 14px; }
     .stat .mono { font-size: 13px; }
+    .pulse-monitor { width: 184px; height: 42px; border-radius: 12px; }
     .chip { padding: 0 10px; font-size: 11.5px; gap: 6px; }
     .chip.primary { padding: 0 12px 0 10px; }
     .dock-divider { margin: 0 2px; }
     .icon-btn { width: 32px; }
     #toast { bottom: 92px; }
   }
+  @media (max-width: 560px) {
+    .hud-top { padding: 16px 16px; gap: 10px; }
+    .brand { gap: 0; }
+    .brand .orb, .eyebrow { display: none; }
+    h1 { margin-top: 0; font-size: clamp(22px, 6.4vw, 26px); }
+    .telemetry { padding-top: 0; }
+    .stat-stars { display: none; }
+    .top-right { gap: 8px; }
+    .pulse-monitor { width: 142px; height: 40px; }
+    .pulse-value .unit { display: none; }
+    .hud-bottom { padding-left: 12px; padding-right: 12px; }
+    .dock {
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: 2px;
+      border-radius: 22px;
+      max-width: calc(100vw - 24px);
+    }
+    .dock-divider { display: none; }
+  }
+  @media (max-width: 360px) {
+    .hud-top { padding: 14px 14px; gap: 8px; }
+    .pulse-monitor { width: 118px; height: 38px; }
+    .chip { padding: 0 8px; font-size: 11px; gap: 5px; }
+    .chip.primary { padding: 0 10px 0 8px; }
+  }
   @media (max-height: 560px) {
     .tagline { display: none; }
     h1 { font-size: 27px; }
     .hud-top { padding-top: 16px; }
+    .top-right { gap: 8px; }
+    .pulse-monitor { height: 36px; }
     .hud-bottom { padding-bottom: 14px; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -456,14 +528,28 @@
         <p class="tagline">A living spiral, tuned to your cursor.</p>
       </div>
     </div>
-    <div class="telemetry" aria-label="Simulation telemetry">
-      <div class="stat">
-        <span class="mono" id="starCount">120,000</span>
-        <small>stars</small>
+    <div class="top-right">
+      <div class="telemetry" aria-label="Simulation telemetry">
+        <div class="stat stat-stars">
+          <span class="mono" id="starCount">120,000</span>
+          <small>stars</small>
+        </div>
+        <div class="stat">
+          <span class="mono" id="fps">60</span>
+          <small>fps</small>
+        </div>
+        <div class="stat stat-pulse" aria-label="Galaxy heart rate">
+          <span class="mono pulse-value">
+            <svg id="heartIcon" class="heart-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 13.7 2.5 8.5C.2 6.2 1.9 2.5 4.9 2.7c1.3.1 2.4.9 3.1 2 .7-1.1 1.8-1.9 3.1-2 3-.2 4.7 3.5 2.4 5.8L8 13.7Z" fill="currentColor"/>
+            </svg>
+            <span id="bpm">60</span><span class="unit">bpm</span>
+          </span>
+          <small>heartbeat</small>
+        </div>
       </div>
-      <div class="stat">
-        <span class="mono" id="fps">60</span>
-        <small>fps</small>
+      <div class="pulse-monitor" role="img" aria-label="Live ECG trace of the galaxy heartbeat">
+        <canvas id="ecg"></canvas>
       </div>
     </div>
   </header>
@@ -719,6 +805,10 @@ uniform float uMouseStrength;
 uniform vec3 uShockPos;
 uniform float uShockAge;
 uniform float uEnergy;
+uniform float uBeat;
+uniform float uFill;
+uniform float uBeatAge;
+uniform float uBeatWave;
 
 out vec3 vColor;
 out float vAlpha;
@@ -729,6 +819,23 @@ void main() {
   float ca = cos(ang);
   float sa = sin(ang);
   vec3 p = vec3(aPos.x * ca - aPos.z * sa, aPos.y, aPos.x * sa + aPos.z * ca);
+
+  // Heartbeat: the core squeezes twice per cycle, then relaxes and refills
+  float coreMask = exp(-r * r * 0.12);
+  float squeeze = uBeat * coreMask;
+  float pump = squeeze - uFill * coreMask * 0.26;
+  p.xz *= 1.0 - 0.38 * pump;
+  p.y *= 1.0 - 0.5 * pump;
+  p.y += squeeze * 0.06 * sin(aMeta.y * 37.0 + uTime * 11.0);
+
+  // Pressure wave leaving the core on each beat
+  float waveR = uBeatAge * 5.6;
+  float waveW = 0.42 + uBeatAge * 0.42;
+  float waveD = (r - waveR) / waveW;
+  float heartWave = exp(-waveD * waveD) * uBeatWave;
+  vec2 hdir = normalize(p.xz + vec2(0.00001, 0.00001));
+  p.xz += hdir * heartWave * 0.55;
+  p.y += heartWave * 0.18 * sin(aMeta.y * 21.0 + uTime * 4.0);
 
   // A small vortex that follows the cursor
   vec2 md = p.xz - uMouse.xz;
@@ -760,11 +867,11 @@ void main() {
 
   float depth = max(-viewPos.z, 0.1);
   float twinkle = 0.74 + 0.26 * sin(uTime * (0.7 + aMeta.y * 2.8) + aMeta.y * 43.0);
-  float size = aMeta.x * (1.0 + ring * 0.55 + mfall * 0.5);
+  float size = aMeta.x * (1.0 + ring * 0.55 + mfall * 0.5 + squeeze * 0.16 + heartWave * 0.42);
   gl_PointSize = clamp(size * uPixelRatio * (23.0 / depth), 1.0, 26.0 * uPixelRatio);
 
-  vColor = aColor + vec3(1.0, 0.96, 0.9) * ring * 0.22;
-  vAlpha = twinkle * aMeta.z * (1.0 + ring * 0.5 + mfall * 0.3) * uEnergy;
+  vColor = aColor + vec3(1.0, 0.88, 0.8) * (ring * 0.22 + squeeze * 0.14 + heartWave * 0.34);
+  vAlpha = twinkle * aMeta.z * (1.0 + ring * 0.5 + mfall * 0.3 + squeeze * 0.18 + heartWave * 0.95) * uEnergy;
 }
 `;
 
@@ -815,6 +922,8 @@ uniform vec3 uNebB;
 uniform vec3 uNebC;
 uniform vec3 uCoreCol;
 uniform float uEnergy;
+uniform float uBeat;
+uniform float uFill;
 uniform vec2 uPointer;
 
 float hash(vec2 p) {
@@ -864,8 +973,10 @@ void main() {
   base += neb * cloud * 0.42;
 
   // Luminous heart of the galaxy, sitting just behind the core stars
-  float core = exp(-r * r * 30.0) * 0.11 + exp(-r * r * 6.0) * 0.035;
+  float pulse = 1.0 + uBeat * 0.68 - uFill * 0.18;
+  float core = exp(-r * r * 30.0) * 0.11 * pulse + exp(-r * r * 6.0) * 0.035 * (1.0 + uBeat * 0.5 - uFill * 0.16);
   base += uCoreCol * core;
+  base += neb * cloud * 0.025 * uBeat;
 
   // Vignette and a breath of film grain
   float vig = smoothstep(1.35, 0.35, length((uv - 0.5) * vec2(1.0, 0.92)));
@@ -910,11 +1021,11 @@ void main() {
   const bgProg = createProgram(VERT_BG, FRAG_BG);
 
   const uP = {};
-  ['uView', 'uProj', 'uTime', 'uPixelRatio', 'uSpin', 'uMouse', 'uMouseStrength', 'uShockPos', 'uShockAge', 'uEnergy']
+  ['uView', 'uProj', 'uTime', 'uPixelRatio', 'uSpin', 'uMouse', 'uMouseStrength', 'uShockPos', 'uShockAge', 'uEnergy', 'uBeat', 'uFill', 'uBeatAge', 'uBeatWave']
     .forEach(name => { uP[name] = gl.getUniformLocation(particleProg, name); });
 
   const uB = {};
-  ['uRes', 'uTime', 'uNebA', 'uNebB', 'uNebC', 'uCoreCol', 'uEnergy', 'uPointer']
+  ['uRes', 'uTime', 'uNebA', 'uNebB', 'uNebC', 'uCoreCol', 'uEnergy', 'uBeat', 'uFill', 'uPointer']
     .forEach(name => { uB[name] = gl.getUniformLocation(bgProg, name); });
 
   // ---------------------------------------------------------------------------
@@ -1004,6 +1115,55 @@ void main() {
   const mouseWorld = { pos: [0, -100, 0], strength: 0 };
   const pointerNorm = [0.5, 0.5];
 
+  // ---------------------------------------------------------------------------
+  // Heartbeat state
+  // ---------------------------------------------------------------------------
+  const HEART_REST = 42;
+  const ECG_WINDOW = 3.2;
+  const heart = {
+    phase: 0.22,
+    bpm: HEART_REST,
+    beat: 0,
+    fill: 0,
+    age: 0,
+    wave: 0,
+    adrenaline: 0,
+    cycle: 0,
+    samples: []
+  };
+
+  function beatPulse(phase, start, attack) {
+    const t = phase - start;
+    if (t < 0) return 0;
+    const q = t / attack;
+    return q * Math.exp(1 - q);
+  }
+
+  function ecgAt(phase) {
+    const d = phase < 0.5 ? phase : phase - 1;
+    const g = (c, w) => { const x = (d - c) / w; return Math.exp(-x * x); };
+    return 0.14 * g(-0.17, 0.032) - 0.15 * g(-0.034, 0.014) + g(0.0, 0.016) - 0.25 * g(0.034, 0.02) + 0.28 * g(0.27, 0.072);
+  }
+
+  function updateHeart(dt, t) {
+    heart.adrenaline *= Math.exp(-dt * 0.27);
+    const targetBpm = HEART_REST + Math.sin(t * 0.42) * 1.5 + heart.adrenaline * 34;
+    heart.bpm += (targetBpm - heart.bpm) * (1 - Math.exp(-dt * 1.4));
+    heart.phase += dt * heart.bpm / 60;
+    if (heart.phase >= 1) {
+      heart.phase -= Math.floor(heart.phase);
+      heart.cycle++;
+    }
+
+    const p = heart.phase;
+    const lub = beatPulse(p, 0.0, 0.045);
+    const dub = beatPulse(p, 0.34, 0.034) * 0.66;
+    heart.beat = clamp(lub + dub, 0, 1.3);
+    heart.fill = smoothstep(0.46, 0.66, p) * (1 - smoothstep(0.86, 1.0, p));
+    heart.age = p * 60 / heart.bpm;
+    heart.wave = (1 - Math.exp(-heart.age * 24)) * Math.exp(-heart.age * 1.65) * (1 - smoothstep(0.84, 1.0, p));
+  }
+
   let paletteIndex = 0;
   let colorTransition = false;
   const bgCurrent = { neb: palettes[0]._neb.map(c => c.slice()), core: palettes[0]._core.slice() };
@@ -1092,7 +1252,130 @@ void main() {
   const fsBtn = document.getElementById('fsBtn');
   const showUiBtn = document.getElementById('showUi');
   const fpsEl = document.getElementById('fps');
+  const bpmEl = document.getElementById('bpm');
+  const heartIcon = document.getElementById('heartIcon');
+  const ecgCanvas = document.getElementById('ecg');
+  const ecgCtx = ecgCanvas.getContext('2d');
+  let ecgW = 0;
+  let ecgH = 0;
   document.getElementById('starCount').textContent = N.toLocaleString('en-US');
+
+  function resizeEcg() {
+    const rect = ecgCanvas.getBoundingClientRect();
+    ecgW = Math.max(1, rect.width);
+    ecgH = Math.max(1, rect.height);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(ecgW * dpr);
+    const h = Math.round(ecgH * dpr);
+    if (ecgCanvas.width !== w || ecgCanvas.height !== h) {
+      ecgCanvas.width = w;
+      ecgCanvas.height = h;
+    }
+    ecgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function seedEcgHistory() {
+    heart.samples.length = 0;
+    const count = 200;
+    for (let i = 0; i <= count; i++) {
+      const age = (1 - i / count) * ECG_WINDOW;
+      const phase = ((heart.phase - age * heart.bpm / 60) % 1 + 1) % 1;
+      heart.samples.push({ t: -age, v: ecgAt(phase) });
+    }
+  }
+
+  function drawEcg() {
+    if (ecgW <= 1 || ecgH <= 1) return;
+    const ctx = ecgCtx;
+    const w = ecgW;
+    const h = ecgH;
+    ctx.clearRect(0, 0, w, h);
+
+    // Faint monitor grid
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.beginPath();
+    for (let gy = h * 0.25; gy < h - 1; gy += h * 0.25) {
+      const yy = Math.round(gy) + 0.5;
+      ctx.moveTo(0, yy);
+      ctx.lineTo(w, yy);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+    ctx.beginPath();
+    for (let gx = 16; gx < w; gx += 16) {
+      const xx = Math.round(gx) + 0.5;
+      ctx.moveTo(xx, 0);
+      ctx.lineTo(xx, h);
+    }
+    ctx.stroke();
+
+    const mid = h * 0.67;
+    const amp = h * 0.45;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.beginPath();
+    ctx.moveTo(0, Math.round(mid) + 0.5);
+    ctx.lineTo(w, Math.round(mid) + 0.5);
+    ctx.stroke();
+
+    // Scrolling trace, fading toward the tail
+    const startT = time - ECG_WINDOW;
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, 'rgba(255, 143, 171, 0)');
+    grad.addColorStop(0.25, 'rgba(255, 143, 171, 0.34)');
+    grad.addColorStop(0.8, 'rgba(255, 180, 200, 0.95)');
+    grad.addColorStop(1, 'rgba(255, 230, 238, 1)');
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+    ctx.beginPath();
+    let started = false;
+    let lastX = 0;
+    let lastY = mid;
+    for (let i = 0; i < heart.samples.length; i++) {
+      const s = heart.samples[i];
+      const u = (s.t - startT) / ECG_WINDOW;
+      if (u < -0.02 || u > 1.02) continue;
+      const x = u * w;
+      const y = mid - s.v * amp;
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+      lastX = x;
+      lastY = y;
+    }
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(255, 120, 160, 0.9)';
+    ctx.shadowBlur = 10;
+    if (started) ctx.stroke();
+    ctx.restore();
+
+    if (started) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 130, 165, 0.95)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ffe6ee';
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 2, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  resizeEcg();
+  seedEcgHistory();
+  window.addEventListener('resize', () => {
+    resizeEcg();
+    drawEcg();
+  });
 
   let toastTimer = 0;
   function toast(message) {
@@ -1125,12 +1408,13 @@ void main() {
     document.body.classList.toggle('ui-hidden', hidden);
   }
 
-  function ignite(clientX, clientY) {
+  function ignite(clientX, clientY, jolt = true) {
     const world = pointerToWorld(clientX, clientY);
     shock.active = true;
     shock.age = 0;
     shock.pos = world;
     zoomKick = -0.035;
+    if (jolt) heart.adrenaline = Math.min(1.3, heart.adrenaline + 0.72);
 
     flashEl.style.left = clientX + 'px';
     flashEl.style.top = clientY + 'px';
@@ -1337,6 +1621,15 @@ void main() {
       }
     }
 
+    // Heartbeat, ECG trace and pulse readout
+    updateHeart(dt, time);
+    heart.samples.push({ t: time, v: ecgAt(heart.phase) });
+    while (heart.samples.length && heart.samples[0].t < time - ECG_WINDOW - 0.2) heart.samples.shift();
+    const shownBpm = String(Math.round(heart.bpm));
+    if (bpmEl.textContent !== shownBpm) bpmEl.textContent = shownBpm;
+    heartIcon.style.transform = `scale(${(1 + heart.beat * 0.3).toFixed(3)})`;
+    if (!document.body.classList.contains('ui-hidden')) drawEcg();
+
     // Pointer vortex follows the cursor across the galaxy plane
     const strengthTarget = pointer.active && !pointer.down ? 1.0 : (pointer.down ? 0.45 : 0.0);
     mouseWorld.strength += (strengthTarget - mouseWorld.strength) * (1 - Math.exp(-dt * 6.0));
@@ -1368,6 +1661,8 @@ void main() {
     gl.uniform3f(uB.uNebC, bgCurrent.neb[2][0], bgCurrent.neb[2][1], bgCurrent.neb[2][2]);
     gl.uniform3f(uB.uCoreCol, bgCurrent.core[0], bgCurrent.core[1], bgCurrent.core[2]);
     gl.uniform1f(uB.uEnergy, energy);
+    gl.uniform1f(uB.uBeat, heart.beat);
+    gl.uniform1f(uB.uFill, heart.fill);
     gl.uniform2f(uB.uPointer, pointerNorm[0], pointerNorm[1]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1386,6 +1681,10 @@ void main() {
     gl.uniform3f(uP.uShockPos, shock.pos[0], shock.pos[1], shock.pos[2]);
     gl.uniform1f(uP.uShockAge, shock.active ? shock.age : -1.0);
     gl.uniform1f(uP.uEnergy, energy);
+    gl.uniform1f(uP.uBeat, heart.beat);
+    gl.uniform1f(uP.uFill, heart.fill);
+    gl.uniform1f(uP.uBeatAge, heart.age);
+    gl.uniform1f(uP.uBeatWave, heart.wave);
     gl.drawArrays(gl.POINTS, 0, N);
 
     gl.bindVertexArray(null);
@@ -1395,7 +1694,7 @@ void main() {
   // Reveal the interface, then let the galaxy introduce itself with a gentle pulse
   requestAnimationFrame(() => document.body.classList.add('loaded'));
   setTimeout(() => {
-    if (!hasInteracted && !document.hidden) ignite(window.innerWidth / 2, window.innerHeight * 0.5);
+    if (!hasInteracted && !document.hidden) ignite(window.innerWidth / 2, window.innerHeight * 0.5, false);
   }, 1100);
 
   requestAnimationFrame((now) => {
